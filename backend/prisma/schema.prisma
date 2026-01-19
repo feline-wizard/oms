@@ -1,0 +1,250 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearchPostgres"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum BinZone {
+  PICKING
+  BULK
+  RESERVE
+}
+
+enum BinType {
+  SHELF
+  PALLET
+  FLOOR
+}
+
+enum AdjustmentReason {
+  DAMAGE
+  LOSS
+  FOUND
+  CORRECTION
+  COUNT
+  OTHER
+}
+
+enum AdjustmentStatus {
+  PENDING
+  APPROVED
+  VOIDED
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  PICKED
+  PACKED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum AddressType {
+  SHIPPING
+  BILLING
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  password  String
+  role      Role     @default(STAFF)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  stockAdjustmentsCreated StockAdjustment[] @relation("CreatedBy")
+  stockAdjustmentsVoided  StockAdjustment[] @relation("VoidedBy")
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  sku         String   @unique
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  weight      Decimal? @db.Decimal(10, 2)
+  category    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  inventory        Inventory[]
+  inventorySummary InventorySummary[]
+  stockAdjustments StockAdjustment[]
+  orderItems       OrderItem[]
+
+  @@map("products")
+}
+
+
+model Warehouse {
+  id        String   @id @default(cuid())
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bins             Bin[]
+  inventorySummary InventorySummary[]
+  orders           Order[]
+
+  @@map("warehouses")
+}
+
+model Bin {
+  id          String   @id @default(cuid())
+  warehouseId String
+  code        String
+  zone        BinZone  @default(PICKING)
+  type        BinType  @default(SHELF)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  warehouse        Warehouse         @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  inventory        Inventory[]
+  stockAdjustments StockAdjustment[]
+
+  @@unique([warehouseId, code])
+  @@map("bins")
+}
+
+model Inventory {
+  id                String   @id @default(cuid())
+  productId         String
+  binId             String
+  quantityOnHand    Int      @default(0)
+  allocatedQuantity Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  bin     Bin     @relation(fields: [binId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, binId])
+  @@map("inventory")
+}
+
+model InventorySummary {
+  id             String   @id @default(cuid())
+  productId      String
+  warehouseId    String
+  totalOnHand    Int      @default(0)
+  totalAllocated Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, warehouseId])
+  @@map("inventory_summary")
+}
+
+model StockAdjustment {
+  id            String           @id @default(cuid())
+  referenceNo   String           @unique @default(cuid())
+  productId     String
+  binId         String
+  quantity      Int
+  reason        AdjustmentReason
+  status        AdjustmentStatus @default(PENDING)
+  notes         String?
+  createdById   String
+  voidedById    String?
+  voidedAt      DateTime?
+  voidReason    String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  bin       Bin     @relation(fields: [binId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("CreatedBy", fields: [createdById], references: [id])
+  voidedBy  User?   @relation("VoidedBy", fields: [voidedById], references: [id])
+
+  @@map("stock_adjustments")
+}
+
+model Order {
+  id                String      @id @default(cuid())
+  orderNumber       String      @unique
+  status            OrderStatus @default(PENDING)
+  customerId        String
+  shippingAddressId String
+  warehouseId       String?
+  notes             String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  pickedAt          DateTime?
+  packedAt          DateTime?
+  shippedAt         DateTime?
+  deliveredAt       DateTime?
+
+  customer        Customer    @relation(fields: [customerId], references: [id])
+  shippingAddress Address     @relation(fields: [shippingAddressId], references: [id])
+  warehouse       Warehouse?  @relation(fields: [warehouseId], references: [id])
+  orderItems      OrderItem[]
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  productId String
+  quantity  Int
+  unitPrice Decimal  @db.Decimal(10, 2)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  firstName String
+  lastName  String
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  addresses Address[]
+  orders    Order[]
+
+  @@map("customers")
+}
+
+model Address {
+  id         String      @id @default(cuid())
+  customerId String
+  type       AddressType
+  street     String
+  city       String
+  state      String
+  zipCode    String
+  country    String
+  isDefault  Boolean     @default(false)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orders   Order[]
+
+  @@map("addresses")
+}
